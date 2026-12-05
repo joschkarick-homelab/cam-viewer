@@ -774,9 +774,25 @@ Zwei Details, die dabei leicht falsch gemacht werden:
 go2rtc sucht sich pro Client aus beiden Quellen die passenden Codecs
 zusammen („multi-source codec negotiation"): WebRTC nimmt weiter das
 unveränderte PCMA, MSE bekommt das AAC, HomeKit wandelt wie bisher nach
-OPUS. Der ffmpeg-Prozess startet nur, wenn ihn wirklich jemand braucht -
-`ffmpeg` muss dafür auf der VM liegen (`which ffmpeg`). Läuft HomeKit mit
-Ton, ist es fast sicher schon da.
+OPUS. Der ffmpeg-Prozess startet nur, wenn ihn wirklich jemand braucht.
+
+**Das ffmpeg aus Ubuntu 22.04 reicht nicht.** Es ist Version 4.4.2, und
+go2rtc 1.9.14 lehnt es ab. Die einzige Spur steht im Log
+(`/api/log`): `ffmpeg: unsupported version: 4.4.2-0ubuntu0.22.04.1`.
+Die App läuft dann normal weiter, nur ohne Ton. In der Diagnose
+(`?debug=1`) steht dann bei `negotiatedCodecs` nur ein Videocodec und bei
+`audioTracks` der Wert `keine (MSE)`. Abhilfe: ein statisches ffmpeg
+(BtbN-Build, Prüfsumme gegen `checksums.sha256`) nach
+`/usr/local/bin/ffmpeg` legen und in der `go2rtc.yaml` eintragen:
+
+```yaml
+ffmpeg:
+  bin: /usr/local/bin/ffmpeg
+```
+
+Gegenprobe nach dem Neustart: Ein Abruf von
+`http://<VM-IP>:1984/api/stream.mp4?src=<cam>&video=h264&audio=aac`
+muss laut `ffprobe` eine Spur mit `aac` enthalten.
 
 **Codecliste nicht erweitern.** `supportedCodecs()` in `transport.ts`
 entspricht Zeichen für Zeichen der Liste aus go2rtcs eigenem Player.

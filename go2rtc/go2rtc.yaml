@@ -184,9 +184,10 @@ streams:
   # unberührt und transkodiert wie bisher nach OPUS. Der ffmpeg-Prozess
   # startet erst, wenn ihn wirklich jemand braucht.
   #
-  # VORAUSSETZUNG: ffmpeg muss auf der VM liegen ("which ffmpeg").
-  # Läuft HomeKit mit Ton, ist es fast sicher schon da — dafür wird
-  # ebenfalls aus PCMA gewandelt.
+  # VORAUSSETZUNG: ein ffmpeg, das go2rtc akzeptiert. Das aus Ubuntu
+  # 22.04 (4.4.2) lehnt go2rtc 1.9.14 ab ("ffmpeg: unsupported version"
+  # in /api/log), dann gibt es über MSE stumm keinen Ton. Siehe den
+  # Abschnitt "ffmpeg:" am Ende dieser Datei.
 
   schlafzimmer:
     - rtsp://KAMERAKONTO:PASSWORT@192.168.2.52:554/stream1
@@ -245,6 +246,20 @@ homekit:
   springer:
     pin: 11122555
     name: Springer-Cam
+
+# ── ffmpeg ─────────────────────────────────────────────────────────
+#
+# Statisches ffmpeg (BtbN-Build, n8.1) statt des Pakets aus Ubuntu 22.04.
+# Installieren (Prüfsumme wird geprüft):
+#
+#   F=ffmpeg-n8.1-latest-linux64-gpl-8.1.tar.xz
+#   B=https://github.com/BtbN/FFmpeg-Builds/releases/download/latest
+#   curl -fsSLO $B/$F && curl -fsSL -o sums $B/checksums.sha256
+#   grep " $F$" sums | sha256sum -c - && tar -xJf $F
+#   install -m 0755 */bin/ffmpeg /usr/local/bin/ffmpeg
+
+ffmpeg:
+  bin: /usr/local/bin/ffmpeg
 
 log:
   level: info
