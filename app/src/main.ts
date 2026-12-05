@@ -3,6 +3,7 @@ import type { Transport } from './transport'
 import { mseSupported } from './transport'
 import { keepScreenOn, wakeLockSupported, unlockAudio, stopAlarm } from './keepalive'
 import { icon } from './icons'
+import { logEvent } from './log'
 import './style.css'
 
 interface AppConfig {
@@ -355,6 +356,7 @@ function buildBar(transport: Transport, sd: boolean) {
   // Ohne Wake-Lock-API verspricht der Knopf nur, was er halten kann.
   const startLabel = wakeLockSupported ? 'Ton & Bildschirm an' : 'Ton an'
   const start = button(`${icon('sound')}<span>${startLabel}</span>`, async () => {
+    logEvent('app', 'Startknopf getippt')
     try {
       unlockAudio()
 
@@ -408,8 +410,10 @@ function updateStartButton() {
   const soundDone = !tiles.some((t) => !isHidden(t) && t.wantsSound && t.muted)
   if (!soundDone) return
   if (wakeLockSupported) {
+    logEvent('app', 'Startknopf: nur noch "Bildschirm anlassen" (Ton gilt als an)')
     startButton.innerHTML = `${icon('screen')}<span>Bildschirm anlassen</span>`
   } else {
+    logEvent('app', 'Startknopf entfernt (Ton gilt als an, kein Wake Lock)')
     startButton.remove()
     startButton = null
   }

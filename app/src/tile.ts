@@ -142,6 +142,16 @@ export class CamTile {
         this.el.dispatchEvent(new CustomEvent('tileaspect', { bubbles: true }))
       }
     }
+    // Pausen und Stummschaltungen, die nicht von uns kommen, sind
+    // genau das, was man auf dem iPhone ohne Konsole nicht sieht.
+    this.video.addEventListener('pause', () => {
+      logEvent(this.cam.id, `Video pausiert (muted=${this.video.muted})`)
+    })
+    this.video.addEventListener('volumechange', () => {
+      if (this.video.muted !== (this.el.dataset.muted === 'true')) {
+        logEvent(this.cam.id, `muted von außen geändert: ${this.video.muted}`)
+      }
+    })
     this.video.addEventListener('loadedmetadata', adoptAspect)
     this.video.addEventListener('resize', adoptAspect)
 
@@ -270,12 +280,28 @@ export class CamTile {
     // dagegen sofort. Deshalb: kurz auf eine Ablehnung warten, danach
     // optimistisch weitermachen. Ob wirklich Bild und Ton laufen,
     // beurteilt ohnehin der Watchdog, nicht diese Funktion.
-    const played = this.video.play().then(() => true, () => false)
+    const played = this.video.play().then(
+      () => {
+        logEvent(this.cam.id, 'Ton an: play() ok')
+        return true
+      },
+      (err) => {
+        logEvent(this.cam.id, `Ton an: play() abgelehnt (${err?.name ?? err})`)
+        return false
+      },
+    )
     const ok = await Promise.race([
       played,
       new Promise<boolean>((r) => setTimeout(() => r(true), 1500)),
     ])
     if (!ok) this.setMuted(true)
+    // Ob der Ton danach WIRKLICH läuft, zeigt erst der Zustand kurz
+    // später: Safari kann ein Element beim Lautstellen ohne Geste
+    // pausieren oder wieder stumm schalten, ohne dass play() scheitert.
+    setTimeout(() => {
+      if (this.disposed) return
+      logEvent(this.cam.id, `Ton nach 2 s: muted=${this.video.muted} paused=${this.video.paused}`)
+    }, 2000)
     // Eine SPÄTE Ablehnung (nach dem Timeout) trotzdem ehrlich zeigen —
     // setMuted feuert das Ereignis, auf das die Schalter hören.
     void played.then((res) => {
@@ -403,6 +429,10 @@ export class CamTile {
         size: `${v.videoWidth}x${v.videoHeight}`,
         paused: v.paused,
         muted: v.muted,
+        volume: v.volume,
+        // Safari: wächst nur, wenn wirklich Ton dekodiert wird.
+        audioDecodedBytes: (v as any).webkitAudioDecodedByteCount ?? null,
+        audioTracks: safe(() => describeAudioTracks(v)),
         error: v.error ? `${v.error.code}: ${v.error.message}` : null,
       },
     }
@@ -504,4 +534,26 @@ export class CamTile {
     this.teardown()
     stopAlarm()
   }
+}
+
+/**
+ * Tonspuren des Elements für `?debug=1`.
+ *
+ * WebRTC: die Tracks des MediaStreams. MSE: die AudioTrackList, die
+ * Safari bereitstellt. "keine" heißt: es gibt nichts, was man lautstellen
+ * könnte, und der Ton-Schalter liefe ins Leere.
+ */
+function describeAudioTracks(v: HTMLVideoElement): unknown {
+  const src = v.srcObject
+  if (src instanceof MediaStream) {
+    const tracks = src.getAudioTracks()
+    if (tracks.length === 0) return 'keine (MediaStream)'
+    return tracks.map((t) => ({ readyState: t.readyState, enabled: t.enabled, muted: t.muted }))
+  }
+  const list = (v as any).audioTracks
+  if (list && typeof list.length === 'number') {
+    if (list.length === 0) return 'keine (MSE)'
+    return Array.from({ length: list.length }, (_, i) => ({ enabled: list[i].enabled }))
+  }
+  return 'unbekannt'
 }

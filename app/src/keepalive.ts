@@ -2,9 +2,18 @@
  * Bildschirm anhalten und akustisch alarmieren.
  */
 
+import { logEvent } from './log'
+
 // ── Wake Lock ───────────────────────────────────────────────────────
 
 let lock: any = null
+let requests = 0
+let lastError: string | null = null
+let listening = false
+
+function errText(err: unknown): string {
+  return err instanceof Error ? `${err.name}: ${err.message}` : String(err)
+}
 
 /**
  * Hält den Bildschirm an.
@@ -13,21 +22,50 @@ let lock: any = null
  * und kommt NICHT von selbst zurück. Ohne das erneute Anfordern bei
  * `visibilitychange` geht das Display nach dem ersten App-Wechsel
  * wieder aus, was man beim Testen leicht übersieht.
+ *
+ * Jeder Ausgang landet im Verlauf: Auf iOS und macOS ging der Bildschirm
+ * trotzdem aus, und ein still verschluckter Fehler ließ keinen Schluss
+ * zu, ob der Lock nie kam, abgelehnt oder später wieder freigegeben wurde.
  */
 export async function keepScreenOn() {
   const request = async () => {
+    requests++
+    const wl = (navigator as any).wakeLock
+    if (!wl) {
+      lastError = 'navigator.wakeLock fehlt'
+      logEvent('app', 'Wake Lock: API fehlt')
+      return
+    }
     try {
-      lock = await (navigator as any).wakeLock?.request('screen')
-    } catch {
+      lock = await wl.request('screen')
+      lastError = null
+      logEvent('app', `Wake Lock: erhalten (Versuch ${requests}, sichtbar: ${document.visibilityState})`)
+      lock.addEventListener?.('release', () => logEvent('app', 'Wake Lock: freigegeben'))
+    } catch (err) {
       // Kann fehlschlagen, wenn die Seite gerade nicht sichtbar ist.
-      // Kein Grund zur Panik — beim nächsten visibilitychange erneut.
+      // Beim nächsten visibilitychange erneut.
+      lastError = errText(err)
+      logEvent('app', `Wake Lock: abgelehnt (${lastError})`)
     }
   }
 
   await request()
+  // Nur EIN Listener, auch wenn der Knopf mehrfach getippt wird.
+  if (listening) return
+  listening = true
   document.addEventListener('visibilitychange', () => {
     if (document.visibilityState === 'visible' && lock?.released !== false) void request()
   })
+}
+
+/** Zustand für `?debug=1`. */
+export function wakeLockInfo(): Record<string, unknown> {
+  return {
+    supported: wakeLockSupported,
+    requests,
+    held: lock ? lock.released === false : false,
+    lastError,
+  }
 }
 
 export const wakeLockSupported = 'wakeLock' in navigator
@@ -43,8 +81,28 @@ let alarmTimer: number | undefined
  * mit dem der Nutzer den Ton freigibt.
  */
 export function unlockAudio() {
-  ctx ??= new AudioContext()
-  if (ctx.state === 'suspended') void ctx.resume()
+  try {
+    ctx ??= new AudioContext()
+  } catch (err) {
+    logEvent('app', `AudioContext: ${errText(err)}`)
+    return
+  }
+  const c = ctx
+  if (c.state === 'suspended') {
+    void c.resume().then(
+      () => logEvent('app', `AudioContext: ${c.state}`),
+      (err) => logEvent('app', `AudioContext resume abgelehnt (${errText(err)})`),
+    )
+  }
+}
+
+/** Zustand für `?debug=1`. */
+export function audioInfo(): Record<string, unknown> {
+  return {
+    audioContext: ctx?.state ?? 'keiner',
+    // Safari ab 16.4: bestimmt u. a., ob der Stummschalter am iPhone greift.
+    audioSession: (navigator as any).audioSession?.type ?? null,
+  }
 }
 
 /**

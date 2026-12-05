@@ -13,6 +13,7 @@
 declare const __BUILD__: string
 
 import { logEntries, startedAt } from './log'
+import { wakeLockInfo, audioInfo } from './keepalive'
 
 /** Sekunden seit Seitenstart — handlicher als Uhrzeiten. */
 function since(t: number): string {
@@ -35,6 +36,12 @@ function env(): Record<string, unknown> {
     hasManagedMediaSource: 'ManagedMediaSource' in window,
     hasRTCPeerConnection: 'RTCPeerConnection' in window,
     hasWakeLock: 'wakeLock' in navigator,
+    wakeLock: wakeLockInfo(),
+    audio: audioInfo(),
+    // Installierte PWA oder Browser-Tab: auf iOS verhalten sich beide
+    // bei Wake Lock und Ton unterschiedlich.
+    standalone: nav.standalone ?? matchMedia('(display-mode: standalone)').matches,
+    visibility: document.visibilityState,
     serviceWorkerControlled: !!navigator.serviceWorker?.controller,
     localStorage: {
       transport: localStorage.getItem('transport'),
