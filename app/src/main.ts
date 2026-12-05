@@ -1,7 +1,7 @@
 import { CamTile, type CamConfig } from './tile'
 import type { Transport } from './transport'
 import { mseSupported } from './transport'
-import { keepScreenOn, wakeLockSupported, unlockAudio, stopAlarm } from './keepalive'
+import { keepScreenOn, wakeLockSupported, wakeLockHeld, unlockAudio, stopAlarm } from './keepalive'
 import { icon } from './icons'
 import { logEvent } from './log'
 import './style.css'
@@ -220,6 +220,21 @@ async function main() {
   // stumm. Deshalb entsperrt die ERSTE Berührung, egal wo sie landet.
   document.addEventListener('pointerdown', () => unlockAudio(), { once: true })
 
+  // Bildschirm wachhalten, ohne dass jemand an den Knopf denken muss.
+  // Bisher hing der Wake Lock allein am Startknopf — und der sah nach
+  // dem automatischen Tonversuch nur noch wie eine Nebensache aus
+  // ("Bildschirm anlassen"). Niemand tippte ihn, der Lock wurde nie
+  // angefordert, Mac und iPhone gingen aus. Jetzt: sofort beim Start
+  // versuchen (Chrome erlaubt das ohne Geste) und bei JEDER Berührung
+  // erneut, solange keiner gehalten wird (Safari kann eine Geste
+  // verlangen, und nach einem App-Wechsel ist der Lock weg).
+  if (wakeLockSupported) {
+    void keepScreenOn().then(updateStartButton)
+    document.addEventListener('pointerdown', () => {
+      if (!wakeLockHeld()) void keepScreenOn().then(updateStartButton)
+    })
+  }
+
   // Nur bei Bedarf nachladen: die Diagnose kostet gut 1,5 kB, die im
   // Normalbetrieb niemand braucht.
   if (debugEnabled()) {
@@ -351,8 +366,9 @@ function buildBar(transport: Transport, sd: boolean) {
   // entsperren (sonst kein Alarm), Wake Lock anfordern (Browser verlangen
   // dafür teils eine Geste) und den Ton freigeben.
   //
-  // Der Knopf bleibt auch dann nötig, wenn der Ton schon von selbst
-  // läuft — Wake Lock gibt es ohne Geste nirgends.
+  // Den Wake Lock fordert main() inzwischen selbst an (Start und jede
+  // Berührung). Der Knopf ist dafür nur noch die sichtbare Rückfallebene
+  // und verschwindet, sobald Ton läuft und der Lock gehalten wird.
   // Ohne Wake-Lock-API verspricht der Knopf nur, was er halten kann.
   const startLabel = wakeLockSupported ? 'Ton & Bildschirm an' : 'Ton an'
   const start = button(`${icon('sound')}<span>${startLabel}</span>`, async () => {
@@ -409,7 +425,12 @@ function updateStartButton() {
   if (!startButton) return
   const soundDone = !tiles.some((t) => !isHidden(t) && t.wantsSound && t.muted)
   if (!soundDone) return
-  if (wakeLockSupported) {
+  if (wakeLockHeld()) {
+    // Nichts mehr zu tun: Ton läuft, Bildschirm bleibt an.
+    logEvent('app', 'Startknopf entfernt (Ton gilt als an, Wake Lock gehalten)')
+    startButton.remove()
+    startButton = null
+  } else if (wakeLockSupported) {
     logEvent('app', 'Startknopf: nur noch "Bildschirm anlassen" (Ton gilt als an)')
     startButton.innerHTML = `${icon('screen')}<span>Bildschirm anlassen</span>`
   } else {

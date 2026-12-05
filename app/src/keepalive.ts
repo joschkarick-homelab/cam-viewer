@@ -27,11 +27,23 @@ function errText(err: unknown): string {
  * trotzdem aus, und ein still verschluckter Fehler ließ keinen Schluss
  * zu, ob der Lock nie kam, abgelehnt oder später wieder freigegeben wurde.
  */
+let pending = false
+
+/** Hält die App gerade einen Wake Lock? */
+export function wakeLockHeld(): boolean {
+  return !!lock && lock.released === false
+}
+
 export async function keepScreenOn() {
   const request = async () => {
+    // Doppelte Anfragen vermeiden: main.ts ruft bei jeder Berührung an,
+    // solange kein Lock gehalten wird.
+    if (pending || wakeLockHeld()) return
+    pending = true
     requests++
     const wl = (navigator as any).wakeLock
     if (!wl) {
+      pending = false
       lastError = 'navigator.wakeLock fehlt'
       logEvent('app', 'Wake Lock: API fehlt')
       return
@@ -46,6 +58,8 @@ export async function keepScreenOn() {
       // Beim nächsten visibilitychange erneut.
       lastError = errText(err)
       logEvent('app', `Wake Lock: abgelehnt (${lastError})`)
+    } finally {
+      pending = false
     }
   }
 
@@ -63,7 +77,7 @@ export function wakeLockInfo(): Record<string, unknown> {
   return {
     supported: wakeLockSupported,
     requests,
-    held: lock ? lock.released === false : false,
+    held: wakeLockHeld(),
     lastError,
   }
 }
